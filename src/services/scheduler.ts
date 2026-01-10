@@ -54,7 +54,7 @@ async function processEntry(
     );
     const sent = await sendReminderEmail(entry, '3h');
     if (sent) {
-      markReminderSent(entry.id, '3h');
+      await markReminderSent(entry.id, '3h');
     }
   }
 
@@ -66,15 +66,15 @@ async function processEntry(
     );
     const sent = await sendReminderEmail(entry, '24h');
     if (sent) {
-      markReminderSent(entry.id, '24h');
+      await markReminderSent(entry.id, '24h');
     }
   }
 }
 
 /** Main scheduler tick - check all entries for due reminders */
 async function tick(): Promise<void> {
-  const entries = getAllEntries();
-  const statuses = getAllReminderStatuses();
+  const entries = await getAllEntries();
+  const statuses = await getAllReminderStatuses();
 
   // Create a map for quick status lookup
   const statusMap = new Map<string, ReminderStatus>();
@@ -128,7 +128,7 @@ export function stopScheduler(): void {
 }
 
 /** Get scheduler status (for debugging) */
-export function getSchedulerStatus(): {
+export async function getSchedulerStatus(): Promise<{
   running: boolean;
   pendingReminders: Array<{
     entryId: string;
@@ -136,13 +136,13 @@ export function getSchedulerStatus(): {
     threeHourDue: boolean;
     twentyFourHourDue: boolean;
   }>;
-} {
-  const entries = getAllEntries();
+}> {
+  const entries = await getAllEntries();
   const now = Date.now();
 
-  const pendingReminders = entries
-    .map(entry => {
-      const status = getReminderStatus(entry.id);
+  const pendingReminders = await Promise.all(
+    entries.map(async entry => {
+      const status = await getReminderStatus(entry.id);
       const elapsed = now - entry.createdAt.getTime();
 
       return {
@@ -153,10 +153,10 @@ export function getSchedulerStatus(): {
           elapsed >= TWENTY_FOUR_HOURS_MS && !status?.twentyFourHourSent,
       };
     })
-    .filter(r => r.threeHourDue || r.twentyFourHourDue);
+  );
 
   return {
     running: schedulerInterval !== null,
-    pendingReminders,
+    pendingReminders: pendingReminders.filter(r => r.threeHourDue || r.twentyFourHourDue),
   };
 }

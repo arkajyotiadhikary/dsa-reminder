@@ -3,11 +3,11 @@
  *
  * A simple personal tool that:
  * 1. Accepts study entries via REST API
- * 2. Stores them in a JSON file
+ * 2. Stores them in PostgreSQL (or in-memory if no DATABASE_URL)
  * 3. Sends reminder emails at 3h and 24h after creation
  *
  * Setup:
- * 1. Copy .env.example to .env and fill in SMTP credentials
+ * 1. Copy .env.example to .env and fill in credentials
  * 2. npm install
  * 3. npm run dev (development) or npm run build && npm start (production)
  */
@@ -17,6 +17,7 @@ import express from 'express';
 import entriesRouter from './routes/entries';
 import { startScheduler, stopScheduler, getSchedulerStatus } from './services/scheduler';
 import { verifyEmailConnection, sendTestEmail } from './services/email';
+import { initializeDatabase } from './services/storage';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -28,8 +29,8 @@ app.use(express.json());
 app.use('/entries', entriesRouter);
 
 // Health check endpoint
-app.get('/health', (_req, res) => {
-  const status = getSchedulerStatus();
+app.get('/health', async (_req, res) => {
+  const status = await getSchedulerStatus();
   res.json({
     status: 'ok',
     scheduler: status.running ? 'running' : 'stopped',
@@ -38,8 +39,8 @@ app.get('/health', (_req, res) => {
 });
 
 // Debug endpoint to view scheduler status
-app.get('/debug/scheduler', (_req, res) => {
-  res.json(getSchedulerStatus());
+app.get('/debug/scheduler', async (_req, res) => {
+  res.json(await getSchedulerStatus());
 });
 
 // Test email endpoint
@@ -53,50 +54,60 @@ app.post('/test-email', async (_req, res) => {
 });
 
 // Start server
-const server = app.listen(PORT, async () => {
-  console.log('='.repeat(50));
-  console.log('DSA Study Reminder System');
-  console.log('='.repeat(50));
-  console.log(`Server running on http://localhost:${PORT}`);
-  console.log('');
+async function main() {
+  // Initialize database
+  await initializeDatabase();
 
-  // Verify email configuration
-  const emailOk = await verifyEmailConnection();
-  if (!emailOk) {
+  const server = app.listen(PORT, async () => {
+    console.log('='.repeat(50));
+    console.log('DSA Study Reminder System');
+    console.log('='.repeat(50));
+    console.log(`Server running on http://localhost:${PORT}`);
     console.log('');
-    console.log('WARNING: Email not configured. Reminders will not be sent.');
-    console.log('Configure SMTP_* and RECIPIENT_EMAIL in environment variables.');
-  }
 
-  // Start the reminder scheduler
-  startScheduler();
+    // Verify email configuration
+    const emailOk = await verifyEmailConnection();
+    if (!emailOk) {
+      console.log('');
+      console.log('WARNING: Email not configured. Reminders will not be sent.');
+      console.log('Configure SMTP_* and RECIPIENT_EMAIL in environment variables.');
+    }
 
-  console.log('');
-  console.log('Endpoints:');
-  console.log('  POST   /entries      - Create a study entry');
-  console.log('  GET    /entries      - List all entries');
-  console.log('  GET    /entries/:id  - Get specific entry');
-  console.log('  DELETE /entries/:id  - Delete an entry');
-  console.log('  GET    /health       - Health check');
-  console.log('  GET    /debug/scheduler - View pending reminders');
-  console.log('='.repeat(50));
-});
+    // Start the reminder scheduler
+    startScheduler();
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('Shutting down...');
-  stopScheduler();
-  server.close(() => {
-    console.log('Server closed');
-    process.exit(0);
+    console.log('');
+    console.log('Endpoints:');
+    console.log('  POST   /entries      - Create a study entry');
+    console.log('  GET    /entries      - List all entries');
+    console.log('  GET    /entries/:id  - Get specific entry');
+    console.log('  DELETE /entries/:id  - Delete an entry');
+    console.log('  GET    /health       - Health check');
+    console.log('  GET    /debug/scheduler - View pending reminders');
+    console.log('='.repeat(50));
   });
-});
 
-process.on('SIGINT', () => {
-  console.log('Shutting down...');
-  stopScheduler();
-  server.close(() => {
-    console.log('Server closed');
-    process.exit(0);
+  // Graceful shutdown
+  process.on('SIGTERM', () => {
+    console.log('Shutting down...');
+    stopScheduler();
+    server.close(() => {
+      console.log('Server closed');
+      process.exit(0);
+    });
   });
+
+  process.on('SIGINT', () => {
+    console.log('Shutting down...');
+    stopScheduler();
+    server.close(() => {
+      console.log('Server closed');
+      process.exit(0);
+    });
+  });
+}
+
+main().catch(err => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
 });

@@ -46,7 +46,7 @@ function validateInput(body: unknown): {
   };
 }
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response) => {
   const validation = validateInput(req.body);
 
   if (!validation.valid) {
@@ -54,7 +54,7 @@ router.post('/', (req: Request, res: Response) => {
     return;
   }
 
-  const entry = createEntry(validation.data!);
+  const entry = await createEntry(validation.data!);
 
   console.log(`[API] Created entry: ${entry.id} (${entry.topic})`);
 
@@ -68,13 +68,15 @@ router.post('/', (req: Request, res: Response) => {
   });
 });
 
-router.get('/', (_req: Request, res: Response) => {
-  const entries = getAllEntries();
+router.get('/', async (_req: Request, res: Response) => {
+  const entries = await getAllEntries();
 
-  const entriesWithStatus = entries.map(entry => ({
-    ...entry,
-    reminderStatus: getReminderStatus(entry.id),
-  }));
+  const entriesWithStatus = await Promise.all(
+    entries.map(async entry => ({
+      ...entry,
+      reminderStatus: await getReminderStatus(entry.id),
+    }))
+  );
 
   res.json({
     count: entries.length,
@@ -82,8 +84,8 @@ router.get('/', (_req: Request, res: Response) => {
   });
 });
 
-router.get('/:id', (req: Request, res: Response) => {
-  const entry = getEntryById(req.params.id);
+router.get('/:id', async (req: Request, res: Response) => {
+  const entry = await getEntryById(req.params.id);
 
   if (!entry) {
     res.status(404).json({ error: 'Entry not found' });
@@ -92,12 +94,12 @@ router.get('/:id', (req: Request, res: Response) => {
 
   res.json({
     entry,
-    reminderStatus: getReminderStatus(entry.id),
+    reminderStatus: await getReminderStatus(entry.id),
   });
 });
 
-router.delete('/:id', (req: Request, res: Response) => {
-  const deleted = deleteEntry(req.params.id);
+router.delete('/:id', async (req: Request, res: Response) => {
+  const deleted = await deleteEntry(req.params.id);
 
   if (!deleted) {
     res.status(404).json({ error: 'Entry not found' });
